@@ -1,5 +1,8 @@
 # Soenneker.Cloudflare.Clamav
 
+[![Docker Hub](https://img.shields.io/docker/pulls/soenneker/cloudflare-clamav?style=for-the-badge&logo=docker&label=Docker%20Hub)](https://hub.docker.com/r/soenneker/cloudflare-clamav)
+[![Docker publish workflow](https://img.shields.io/github/actions/workflow/status/soenneker/soenneker.cloudflare.clamav/publish-image.yml?branch=main&style=for-the-badge&label=Docker%20publish)](https://github.com/soenneker/soenneker.cloudflare.clamav/actions/workflows/publish-image.yml)
+
 A native-AOT ClamAV scanning container with a durable Cloudflare Worker API. The container supervises ClamAV and FreshClam; the Worker coordinates private R2 uploads, D1 job records, and retryable Queues delivery.
 
 ## Scan guarantees

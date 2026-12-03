@@ -25,14 +25,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@main
         with:
           persist-credentials: false
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@main
         with:
-          dotnet-version: 11.0.100
+          dotnet-version: '11.0.x'
 
       - name: Restore tests
         run: dotnet restore test/Soenneker.Cloudflare.Clamav.Tests/Soenneker.Cloudflare.Clamav.Tests.csproj --verbosity minimal
@@ -47,4 +47,4 @@ jobs:
         run: dotnet build src/Soenneker.Cloudflare.Clamav/Soenneker.Cloudflare.Clamav.csproj --configuration Release --no-restore -p:OpenApiGenerateDocuments=true
 
       - name: Build container
-        run: docker build --platform linux/amd64 -t soenneker-cloudflare-clamav:test .
+        run: docker build --pull --platform linux/amd64 -t soenneker-cloudflare-clamav:test .
