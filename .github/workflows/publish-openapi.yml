@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 11.0.100
+          dotnet-version: 11.0.101
       - name: Generate OpenAPI document
         run: dotnet build src/Soenneker.Cloudflare.Clamav/Soenneker.Cloudflare.Clamav.csproj --configuration Release -p:OpenApiGenerateDocuments=true
       - name: Test scanner and API contract
