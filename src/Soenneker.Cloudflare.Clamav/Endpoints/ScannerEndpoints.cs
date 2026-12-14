@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Buffers;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -77,14 +78,21 @@ public sealed class ScannerEndpoints(ScannerOptions options, IScanEngine engine,
             long size = 0;
             await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous))
             {
-                byte[] buffer = new byte[65536];
-                int read;
-                while ((read = await context.Request.Body.ReadAsync(buffer, uploadTimeout.Token)) > 0)
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
+                try
                 {
-                    size += read;
-                    if (size > options.MaximumFileSize) return TypedResults.Problem(statusCode: 413, title: "Upload exceeds the scan limit.");
-                    hash.AppendData(buffer, 0, read);
-                    await file.WriteAsync(buffer.AsMemory(0, read), uploadTimeout.Token);
+                    int read;
+                    while ((read = await context.Request.Body.ReadAsync(buffer.AsMemory(0, 65536), uploadTimeout.Token)) > 0)
+                    {
+                        size += read;
+                        if (size > options.MaximumFileSize) return TypedResults.Problem(statusCode: 413, title: "Upload exceeds the scan limit.");
+                        hash.AppendData(buffer, 0, read);
+                        await file.WriteAsync(buffer.AsMemory(0, read), uploadTimeout.Token);
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
                 }
             }
             VirusScanResponse result = await engine.Scan(path, context.RequestAborted);

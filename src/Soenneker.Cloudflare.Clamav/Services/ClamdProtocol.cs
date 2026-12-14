@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.Globalization;
@@ -13,12 +14,22 @@ namespace Soenneker.Cloudflare.Clamav.Services;
 /// <summary>Implements bounded, null-terminated ClamAV commands without parsing process exception messages.</summary>
 public sealed class ClamdProtocol
 {
+    private static readonly byte[] _scan = "zINSTREAM\0"u8.ToArray();
+    private static readonly byte[] _ping = "zPING\0"u8.ToArray();
+    private static readonly byte[] _version = "zVERSION\0"u8.ToArray();
+
     public async ValueTask<string> Command(int port, string command, CancellationToken token)
     {
         using var client = new TcpClient();
         await client.ConnectAsync("127.0.0.1", port, token);
         await using NetworkStream stream = client.GetStream();
-        await stream.WriteAsync(Encoding.ASCII.GetBytes($"z{command}\0"), token);
+        byte[] request = command switch
+        {
+            "PING" => _ping,
+            "VERSION" => _version,
+            _ => Encoding.ASCII.GetBytes($"z{command}\0")
+        };
+        await stream.WriteAsync(request, token);
         return await ReadResponse(stream, token);
     }
 
@@ -27,34 +38,48 @@ public sealed class ClamdProtocol
         using var client = new TcpClient();
         await client.ConnectAsync("127.0.0.1", port, token);
         await using NetworkStream stream = client.GetStream();
-        await stream.WriteAsync("zINSTREAM\0"u8.ToArray(), token);
-        await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
-        byte[] buffer = new byte[65536];
-        byte[] length = new byte[4];
-        int count;
-        while ((count = await input.ReadAsync(buffer, token)) > 0)
+        await stream.WriteAsync(_scan, token);
+        await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
+        try
         {
-            BinaryPrimitives.WriteInt32BigEndian(length, count);
-            await stream.WriteAsync(length, token);
-            await stream.WriteAsync(buffer.AsMemory(0, count), token);
+            // Prefix each payload with its network-order length and send the frame in one write.
+            int count;
+            do
+            {
+                count = await input.ReadAsync(buffer.AsMemory(4, 65532), token);
+                BinaryPrimitives.WriteInt32BigEndian(buffer, count);
+                await stream.WriteAsync(buffer.AsMemory(0, count + 4), token);
+            } while (count > 0);
         }
-        await stream.WriteAsync(new byte[4], token);
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
         return await ReadResponse(stream, token);
     }
 
     private static async ValueTask<string> ReadResponse(Stream stream, CancellationToken token)
     {
-        byte[] buffer = new byte[8192];
-        int offset = 0;
-        while (offset < buffer.Length)
+        const int limit = 8192;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(limit);
+        try
         {
-            int read = await stream.ReadAsync(buffer.AsMemory(offset), token);
-            if (read == 0) throw new IOException("The scanner closed its connection without a complete response.");
-            int end = Array.IndexOf(buffer, (byte)0, offset, read);
-            if (end >= 0) return Encoding.UTF8.GetString(buffer, 0, end);
-            offset += read;
+            int offset = 0;
+            while (offset < limit)
+            {
+                int read = await stream.ReadAsync(buffer.AsMemory(offset, limit - offset), token);
+                if (read == 0) throw new IOException("The scanner closed its connection without a complete response.");
+                int end = Array.IndexOf(buffer, (byte)0, offset, read);
+                if (end >= 0) return Encoding.UTF8.GetString(buffer, 0, end);
+                offset += read;
+            }
+            throw new InvalidDataException("The scanner response exceeded its limit.");
         }
-        throw new InvalidDataException("The scanner response exceeded its limit.");
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
     }
 
     public static HealthResponse ParseVersion(string version, DateTimeOffset now, TimeSpan maximumAge, DateTimeOffset? lastUpdate)

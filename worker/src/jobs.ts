@@ -7,6 +7,9 @@ export function problem(status: number, title: string, retryAfter?: number): Res
     ...(retryAfter ? { "Retry-After": String(retryAfter) } : {}) } });
 }
 
+const encoder = new TextEncoder();
+const hex = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+
 export async function submit(request: Request, env: Env): Promise<Response> {
   const key = request.headers.get("Idempotency-Key");
   const sha = request.headers.get("X-Content-SHA256")?.toLowerCase();
@@ -16,7 +19,9 @@ export async function submit(request: Request, env: Env): Promise<Response> {
   if (declared === null || !/^\d+$/.test(declared)) return problem(411, "Supply Content-Length.");
   const size = Number(declared);
   if (!Number.isSafeInteger(size) || size > 104857600) return problem(413, "The maximum scan size is 100 MiB.");
-  const keyHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))), b => b.toString(16).padStart(2, "0")).join("");
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(key)));
+  let keyHash = "";
+  for (const byte of digest) keyHash += hex[byte];
   const id = crypto.randomUUID();
   // A single atomic statement reserves both job count and aggregate storage before accepting bytes.
   await query(env, `INSERT INTO jobs (id, idempotency_key, sha256, size, status)

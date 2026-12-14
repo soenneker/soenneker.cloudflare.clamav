@@ -9,9 +9,10 @@ export class ScannerContainer extends Container<Env> {
   envVars = { Scanner__ApiKey: this.env.SCANNER_API_KEY, Scanner__WorkingDirectory: "/data", Cloudflare__RequestResponseLogging: "true" };
 }
 
+const encoder = new TextEncoder();
+
 async function authorized(request: Request, env: Env): Promise<boolean> {
   if (!env.SCANNER_API_KEY || env.SCANNER_API_KEY.length < 32) throw new Error("SCANNER_API_KEY must contain at least 32 characters.");
-  const encoder = new TextEncoder();
   const supplied = await crypto.subtle.digest("SHA-256", encoder.encode(request.headers.get("Authorization") ?? ""));
   const expected = await crypto.subtle.digest("SHA-256", encoder.encode(`Bearer ${env.SCANNER_API_KEY}`));
   return crypto.subtle.timingSafeEqual(supplied, expected);
