@@ -26,13 +26,13 @@
     <ItemGroup>
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
         <PackageReference Include="Microsoft.Extensions.ApiDescription.Server" Version="11.0.1" PrivateAssets="all" />
-        <PackageReference Include="Soenneker.Gen.EnumValues" Version="11.0.77" />
+        <PackageReference Include="Soenneker.Gen.EnumValues" Version="11.0.80" />
         <PackageReference Include="Soenneker.Clamav.Definitions" Version="11.0.207" />
         <PackageReference Include="Soenneker.Clamav.Linux" Version="11.0.94" />
         <PackageReference Include="Soenneker.Clamav.Windows" Version="11.0.98" />
         <PackageReference Include="Soenneker.Clamav.Freshclam.Linux" Version="11.0.94" />
         <PackageReference Include="Soenneker.Clamav.Freshclam.Windows" Version="11.0.98" />
-        <PackageReference Include="Soenneker.Asyncs.Semaphores" Version="11.0.54" />
+        <PackageReference Include="Soenneker.Asyncs.Semaphores" Version="11.0.55" />
         <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
         <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
         <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
