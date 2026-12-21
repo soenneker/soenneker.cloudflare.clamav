@@ -14,6 +14,7 @@ namespace Soenneker.Cloudflare.Clamav.Services;
 /// <summary>Implements bounded, null-terminated ClamAV commands without parsing process exception messages.</summary>
 public sealed class ClamdProtocol
 {
+    private static readonly string[] _dateFormats = ["ddd MMM d HH:mm:ss yyyy", "ddd MMM  d HH:mm:ss yyyy", "ddd MMM dd HH:mm:ss yyyy"];
     private static readonly byte[] _scan = "zINSTREAM\0"u8.ToArray();
     private static readonly byte[] _ping = "zPING\0"u8.ToArray();
     private static readonly byte[] _version = "zVERSION\0"u8.ToArray();
@@ -84,21 +85,21 @@ public sealed class ClamdProtocol
 
     public static HealthResponse ParseVersion(string version, DateTimeOffset now, TimeSpan maximumAge, DateTimeOffset? lastUpdate)
     {
-        string[] parts = version.Split('/');
-        if (parts.Length != 3 || !parts[0].StartsWith("ClamAV ", StringComparison.Ordinal) ||
-            !long.TryParse(parts[1], CultureInfo.InvariantCulture, out _) ||
-            !DateTimeOffset.TryParseExact(parts[2].Trim(),
-                new[] { "ddd MMM d HH:mm:ss yyyy", "ddd MMM  d HH:mm:ss yyyy", "ddd MMM dd HH:mm:ss yyyy" },
+        ReadOnlySpan<char> text = version;
+        Span<Range> parts = stackalloc Range[4];
+        if (text.Split(parts, '/') != 3 || !text[parts[0]].StartsWith("ClamAV ", StringComparison.Ordinal) ||
+            !long.TryParse(text[parts[1]], CultureInfo.InvariantCulture, out _) ||
+            !DateTimeOffset.TryParseExact(text[parts[2]].Trim(), _dateFormats,
                 CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset date))
             return new(false, LastUpdateAt: lastUpdate);
         TimeSpan age = now - date;
-        return new(age >= TimeSpan.FromMinutes(-5) && age <= maximumAge, parts[0], parts[1], date, lastUpdate);
+        return new(age >= TimeSpan.FromMinutes(-5) && age <= maximumAge, version[parts[0]], version[parts[1]], date, lastUpdate);
     }
 
     public static VirusScanResponse Parse(string response)
     {
         if (response == "stream: OK") return new(true, null, "ClamAV");
-        if (response.Contains('\n') || response.Contains('\r') || !response.StartsWith("stream: ", StringComparison.Ordinal) || !response.EndsWith(" FOUND", StringComparison.Ordinal))
+        if (response.AsSpan().ContainsAny('\n', '\r') || !response.StartsWith("stream: ", StringComparison.Ordinal) || !response.EndsWith(" FOUND", StringComparison.Ordinal))
             return new(false, null, "ClamAV") { Verdict = ScanVerdict.Error.Value, Reason = ScanReason.EngineError.Value };
         string signature = response[8..^6];
         if (string.IsNullOrWhiteSpace(signature))

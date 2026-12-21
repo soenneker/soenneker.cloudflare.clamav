@@ -10,6 +10,8 @@ public sealed class ClamdProtocolTests
     [Arguments("ClamAV 1.4.6/28168/Thu Oct 29 06:24:16 2026", true)]
     [Arguments("ClamAV 1.4.6/28168/Sun Oct 25 06:24:16 2026", false)]
     [Arguments("ClamAV 1.4.6/28168/Fri Oct 30 06:24:16 2026", false)]
+    [Arguments("ClamAV 1.4.6/28168/Thu Oct 29 06:24:16 2026/", false)]
+    [Arguments("ClamAV 1.4.6/28168/Thu Oct 29 06:24:16 2026/extra", false)]
     [Arguments("ClamAV 1.4.6", false)]
     [Arguments("ClamAV 1.4.6/bad/Thu Oct 29 06:24:16 2026", false)]
     public async Task Readiness_requires_fresh_parseable_loaded_signatures(string version, bool ready)

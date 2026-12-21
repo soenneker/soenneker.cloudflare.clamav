@@ -39,9 +39,25 @@ public sealed class ScannerEndpoints(ScannerOptions options, IScanEngine engine,
 
     private bool Authorized(HttpContext context)
     {
-        string supplied = context.Request.Headers.Authorization.ToString();
-        return options.ApiKey.Length >= 32 && CryptographicOperations.FixedTimeEquals(
-            SHA256.HashData(Encoding.UTF8.GetBytes(supplied)), SHA256.HashData(Encoding.UTF8.GetBytes("Bearer " + options.ApiKey)));
+        string apiKey = options.ApiKey;
+        if (apiKey.Length < 32)
+            return false;
+
+        Span<byte> supplied = stackalloc byte[SHA256.HashSizeInBytes];
+        Span<byte> expected = stackalloc byte[SHA256.HashSizeInBytes];
+        HashHeader(context.Request.Headers.Authorization.ToString(), supplied);
+        HashHeader(apiKey, expected, "Bearer "u8);
+        return CryptographicOperations.FixedTimeEquals(supplied, expected);
+    }
+
+    private static void HashHeader(string value, Span<byte> hash, ReadOnlySpan<byte> prefix = default)
+    {
+        int size = checked(prefix.Length + Encoding.UTF8.GetByteCount(value));
+        Span<byte> bytes = size <= 512 ? stackalloc byte[size] : new byte[size];
+        prefix.CopyTo(bytes);
+        Encoding.UTF8.GetBytes(value, bytes[prefix.Length..]);
+        SHA256.HashData(bytes, hash);
+        CryptographicOperations.ZeroMemory(bytes);
     }
 
     public async Task<IResult> Ready(HttpContext context)
