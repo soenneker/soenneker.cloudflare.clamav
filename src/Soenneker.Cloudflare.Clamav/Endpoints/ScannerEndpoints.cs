@@ -1,3 +1,5 @@
+using Soenneker.Utils.File.Abstract;
+using Soenneker.Utils.Directory.Abstract;
 using System;
 using System.Diagnostics;
 using System.Buffers;
@@ -17,7 +19,8 @@ using Soenneker.Cloudflare.Clamav.Services.Abstract;
 namespace Soenneker.Cloudflare.Clamav.Endpoints;
 
 /// <summary>Exposes liveness, authenticated readiness, and bounded synchronous scanning.</summary>
-public sealed class ScannerEndpoints(ScannerOptions options, IScanEngine engine, ScanAdmission admission, ILogger<ScannerEndpoints> logger)
+public sealed class ScannerEndpoints(ScannerOptions options, IScanEngine engine, ScanAdmission admission, ILogger<ScannerEndpoints> logger,
+    IFileUtil fileUtil, IDirectoryUtil directoryUtil)
 {
     public static void Map(IEndpointRouteBuilder endpoints)
     {
@@ -86,7 +89,7 @@ public sealed class ScannerEndpoints(ScannerOptions options, IScanEngine engine,
         {
             if (!(await engine.Health(context.RequestAborted)).Ready)
                 return TypedResults.Problem(statusCode: 503, title: "Scanner is warming up or signatures are stale.");
-            Directory.CreateDirectory(options.WorkingDirectory);
+            await directoryUtil.Create(options.WorkingDirectory);
             path = Path.Combine(options.WorkingDirectory, scanId + ".scan");
             using var uploadTimeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
             uploadTimeout.CancelAfter(options.UploadTimeout);
@@ -134,7 +137,7 @@ public sealed class ScannerEndpoints(ScannerOptions options, IScanEngine engine,
         }
         finally
         {
-            try { if (path is not null) File.Delete(path); }
+            try { if (path is not null) await fileUtil.Delete(path); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             { logger.LogError(exception, "Could not remove scan upload {ScanId}", scanId); }
             finally { admission.Release(); }

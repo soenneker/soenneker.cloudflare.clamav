@@ -1,3 +1,5 @@
+using Soenneker.Utils.File.Registrars;
+using Soenneker.Utils.Directory.Registrars;
 using Microsoft.AspNetCore.Builder;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
@@ -28,6 +30,8 @@ public sealed class Startup(IConfiguration configuration)
             server.Limits.MaxConcurrentConnections = 64;
             server.AddServerHeader = false;
         });
+        services.AddFileUtilAsSingleton();
+        services.AddDirectoryUtilAsSingleton();
         services.AddSingleton<ClamdProtocol>();
         services.AddSingleton<ScanAdmission>();
         services.AddSingleton<ClamavEngine>();

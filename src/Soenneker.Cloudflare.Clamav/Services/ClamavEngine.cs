@@ -1,3 +1,5 @@
+using Soenneker.Utils.File.Abstract;
+using Soenneker.Utils.Directory.Abstract;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -14,7 +16,8 @@ using Soenneker.Cloudflare.Clamav.Services.Abstract;
 
 namespace Soenneker.Cloudflare.Clamav.Services;
 
-public sealed class ClamavEngine(ScannerOptions options, ClamdProtocol protocol, ILogger<ClamavEngine> logger) : BackgroundService, IScanEngine
+public sealed class ClamavEngine(ScannerOptions options, ClamdProtocol protocol, ILogger<ClamavEngine> logger,
+    IFileUtil fileUtil, IDirectoryUtil directoryUtil) : BackgroundService, IScanEngine
 {
     private readonly AsyncSemaphore _scanSlots = new(options.MaximumConcurrentScans);
     private Process? _daemon;
@@ -28,17 +31,17 @@ public sealed class ClamavEngine(ScannerOptions options, ClamdProtocol protocol,
     {
         if (options.ApiKey.Length < 32)
             throw new InvalidOperationException("Scanner:ApiKey must contain at least 32 characters.");
-        Directory.CreateDirectory(options.WorkingDirectory);
-        Directory.CreateDirectory(DatabaseDirectory);
-        foreach (string orphan in Directory.EnumerateFiles(options.WorkingDirectory, "*.scan", SearchOption.TopDirectoryOnly))
-            File.Delete(orphan);
+        await directoryUtil.Create(options.WorkingDirectory, cancellationToken: stoppingToken);
+        await directoryUtil.Create(DatabaseDirectory, cancellationToken: stoppingToken);
+        foreach (string orphan in await directoryUtil.GetFilesByExtension(options.WorkingDirectory, ".scan", cancellationToken: stoppingToken))
+            await fileUtil.Delete(orphan, cancellationToken: stoppingToken);
         // Seeds are copied once. Never overwrite newer local signatures or FreshClam cooldown state.
         string seed = Path.Combine(AppContext.BaseDirectory, "Resources", "clamav-database");
-        if (Directory.Exists(seed))
-            foreach (string path in Directory.EnumerateFiles(seed))
+        if (await directoryUtil.Exists(seed, stoppingToken))
+            foreach (string path in await directoryUtil.GetFilesByExtension(seed, "", cancellationToken: stoppingToken))
             {
                 string target = Path.Combine(DatabaseDirectory, Path.GetFileName(path));
-                if (!File.Exists(target)) File.Copy(path, target, false);
+                if (!await fileUtil.Exists(target, stoppingToken)) File.Copy(path, target, false);
             }
         DateTimeOffset nextUpdate = DateTimeOffset.MinValue;
         while (!stoppingToken.IsCancellationRequested)
@@ -131,9 +134,9 @@ public sealed class ClamavEngine(ScannerOptions options, ClamdProtocol protocol,
     private async Task Refresh(CancellationToken token)
     {
         string config = Path.Combine(options.WorkingDirectory, "freshclam.conf");
-        await File.WriteAllTextAsync(config,
+        await fileUtil.Write(config,
             "DatabaseMirror database.clamav.net\nScriptedUpdates yes\nCompressLocalDatabase no\nChecks 24\n" +
-            (OperatingSystem.IsLinux() ? $"DatabaseOwner {Environment.UserName}\n" : ""), token);
+            (OperatingSystem.IsLinux() ? $"DatabaseOwner {Environment.UserName}\n" : ""), cancellationToken: token);
         ProcessStartInfo start = CreateStartInfo("freshclam", "bin", "freshclam");
         start.ArgumentList.Add($"--config-file={config}");
         start.ArgumentList.Add($"--datadir={DatabaseDirectory}");
@@ -167,7 +170,7 @@ public sealed class ClamavEngine(ScannerOptions options, ClamdProtocol protocol,
             $"MaxScanTime {(long)options.ScanTimeout.TotalMilliseconds}\nReadTimeout 30\nCommandReadTimeout 5\n" +
             "AlertExceedsMax yes\nAlertEncrypted yes\nAlertBrokenExecutables yes\nAlertBrokenMedia yes\n" +
             "SelfCheck 0\nConcurrentDatabaseReload no\nLogTime yes\n";
-        await File.WriteAllTextAsync(configPath, config, token);
+        await fileUtil.Write(configPath, config, cancellationToken: token);
         var daemon = new Process { StartInfo = CreateStartInfo("clamav", "sbin", "clamd") };
         daemon.StartInfo.ArgumentList.Add($"--config-file={configPath}");
         AttachOutput(daemon, "clamd");
